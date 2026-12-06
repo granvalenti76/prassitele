@@ -1,0 +1,69 @@
+{
+  "name": "prassitele",
+  "version": "0.1.0",
+  "description": "Prassitele — digital sculpting, with an MCP server for AI agents",
+  "license": "GPL-3.0-or-later",
+  "author": "Luca T",
+  "homepage": "https://github.com/granvalenti76/prassitele",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/granvalenti76/prassitele.git"
+  },
+  "bugs": {
+    "url": "https://github.com/granvalenti76/prassitele/issues"
+  },
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "app": "electron-vite build && electron-builder --mac --dir",
+    "release": "electron-vite build && electron-builder --mac dmg zip --arm64 --x64 --publish never",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "docs:shortcuts": "UPDATE_README=1 vitest run tests/shortcuts.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "@webgpu/types": "0.1.74",
+    "electron": "44.7.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "5.0.0",
+    "typescript": "7.0.2",
+    "vite": "7.3.7",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "build": {
+    "appId": "app.prassitele",
+    "productName": "Prassitele",
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/icon.png",
+      "package.json"
+    ],
+    "mac": {
+      "target": "dir",
+      "icon": "resources/icon.png",
+      "category": "public.app-category.graphics-design",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true,
+      "notarize": false
+    },
+    "electronLanguages": [
+      "en",
+      "it"
+    ],
+    "artifactName": "${productName}-${version}-${arch}.${ext}"
+  }
+}

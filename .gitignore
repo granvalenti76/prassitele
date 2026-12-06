@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+# Sculpting sessions saved by the app
+record/
+# Internal notes, kept on this machine only
+docs/
+.DS_Store
+coverage/
