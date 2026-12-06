@@ -33,6 +33,8 @@ The [manual](manual/README.md) explains each part of the app.
 
 ## Installing the app
 
+> **No packaged release yet.** For now, run Prassitele from source: see [Running from source](#running-from-source) below.
+
 Download the `.dmg` for your Mac from the Releases page (`arm64` for Apple Silicon, `x64` for Intel) and drag Prassitele into Applications.
 
 The app is not signed with an Apple Developer ID, so the first time macOS refuses to open it. To allow it, either:
