@@ -120,6 +120,33 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     }
   },
   {
+    name: 'set_reference_marks',
+    description:
+      'Draws lines and dots on the reference photo, in its own pixels, so they stay on it when the user moves or scales it: the levels of a face (brow, nose base, mouth, chin) marked on the photo with the same names and colors as the guide lines of set_guides on the sculpt, so the sculptor compares the two by eye with the photo beside the sculpt. Each call replaces all the marks; an empty list removes them. They go when the photo is replaced or removed, the Guides button hides them with the guides, and get_reference draws them on its photo images.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        marks: {
+          type: 'array',
+          maxItems: 60,
+          items: {
+            type: 'object',
+            properties: {
+              points_px: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, description: 'A polyline of [x, y] in photo pixels, from the top left corner, y downward; one point draws a dot.' },
+              color: { type: 'string', enum: Object.keys(GUIDE_COLORS), description: 'Default: red.' },
+              label: { type: 'string', maxLength: 40, description: 'Short text drawn at the first point.' }
+            },
+            required: ['points_px'],
+            additionalProperties: false
+          }
+        },
+        image_px: { type: 'array', items: { type: 'number', exclusiveMinimum: 0 }, minItems: 2, maxItems: 2, description: 'Width and height of the copy of the photo the points were measured on (such as the photo image of get_reference). Default: the photo\'s own size.' }
+      },
+      required: ['marks'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'set_guides',
     description:
       'Draws guide lines over the viewport for the user: polylines through points in millimetres, fixed to the scene, so they stay on the model while the user turns the view. Use them to show the sculptor where the sculpt departs from the reference: the outline of the photo traced in the plane z = 0 (seen from the front) or x = 0 (seen from the side), a level line across the face, an arrow from where a form is to where it should be. Each call replaces all the guides; an empty list removes them. Guides are not part of the sculpt: they are not exported, not seen by observe, and the user can hide them with the Guides button.',

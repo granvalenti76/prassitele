@@ -73,7 +73,7 @@ The list of tools is read when the client connects: restart the client after upd
 |---|---|
 | `set_targets`, `score` | Outlines to match and how far the sculpture is from them |
 | `try_variants`, `apply_variant` | Try several edits, undo each, keep the best |
-| `set_reference`, `set_guides` | Set the reference photo, draw guide lines for the user |
+| `set_reference`, `set_guides`, `set_reference_marks` | Set the reference photo, draw guide lines for the user on the sculpt and on the photo |
 | `undo`, `checkpoint`, `restore_checkpoint` | Undo steps and hidden copies to come back to |
 
 Each tool describes its parameters in its own schema, which the client shows to the agent.

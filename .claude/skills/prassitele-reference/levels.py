@@ -10,7 +10,10 @@
 # photo, in its pixels, downward) both commands compare: one scale from two anchors (--anchors,
 # default top,chin, or brow,chin when the photo has no top), the height each level should have on
 # the sculpt, the difference in mm. draw adds, where it is over --tol mm (default 2), a blue line at
-# the height from the photo and an arrow from the sculpt's level to it.
+# the height from the photo and an arrow from the sculpt's level to it, and marks the same levels on the
+# photo itself (set_reference_marks), in the same colors, from --photo-face L,R (the face's left and
+# right edge in the photo, default the middle half of its width). The pixels are those of the copy
+# reference.py fetch saves (longest side 1024); --photo-image W,H for another copy.
 #
 # Default port 48765, default mesh the active one. Only the mesh measured is seen: other meshes
 # (eyes, a reference) neither hide it nor get measured. Needs depth_map on the server.
@@ -193,6 +196,30 @@ def around(port, mesh, b, x0, y, wrap):
     return sides
 
 
+def mark_photo(port, ph, off, opt):
+    """The levels of the photo drawn on the photo, in the colors of the guides on the sculpt."""
+    t, _ = call(port, 'get_reference', {'size': 256, 'images': ['photo']})
+    pw, phh = t[0]['photo_px']
+    if isinstance(opt.get('photo-image'), str):
+        iw, ih = (float(v) for v in opt['photo-image'].split(','))
+    else:
+        f = min(1, 1024 / max(pw, phh))
+        iw, ih = round(pw * f), round(phh * f)
+    if isinstance(opt.get('photo-face'), str):
+        left, right = (float(v) for v in opt['photo-face'].split(','))
+    else:
+        left, right = iw * 0.25, iw * 0.75
+    mid = float(opt['photo-mid']) if isinstance(opt.get('photo-mid'), str) else (left + right) / 2
+    marks = [{'points_px': [[mid, min(ph.values())], [mid, max(ph.values())]], 'color': 'orange'}]
+    for k, y in ph.items():
+        o = off.get(k)
+        color = 'blue' if o and o['far'] else 'green' if o else 'orange'
+        marks.append({'points_px': [[left, y], [right, y]], 'color': color, 'label': k.replace('_', ' ')})
+        marks.append({'points_px': [[mid, y]], 'color': color})
+    r, _ = call(port, 'set_reference_marks', {'marks': marks, 'image_px': [iw, ih]})
+    print('photo:', r[0]['note'])
+
+
 def compare(lm, opt):
     """Levels of the photo brought to the sculpt with one scale; prints the table."""
     if not isinstance(opt.get('photo'), str):
@@ -207,7 +234,7 @@ def compare(lm, opt):
     s = (lm[a2]['y'] - lm[a1]['y']) / (ph[a2] - ph[a1])
     tol = float(opt.get('tol', 2))
     print(f'photo, anchored on {a1} and {a2}: {abs(s):.3f} mm per photo pixel')
-    out = {}
+    out = {'_photo': ph}
     for k in NAMES:
         if k in ph and k not in (a1, a2):
             t = lm[a1]['y'] + s * (ph[k] - ph[a1])
@@ -226,7 +253,12 @@ def main(a):
     port = int(pos[0]) if pos and pos[0].isdigit() else 48765
     opt = {a[i][2:]: (a[i + 1] if i + 1 < len(a) and not a[i + 1].startswith('--') else True) for i in range(len(a)) if a[i].startswith('--')}
     if cmd == 'clear':
-        print(call(port, 'set_guides', {'guides': []})[0][0]); return
+        print(call(port, 'set_guides', {'guides': []})[0][0])
+        try:
+            call(port, 'set_reference_marks', {'marks': []})
+        except SystemExit:
+            pass  # no photo, or a server without marks
+        return
     mesh = int(opt['mesh']) if 'mesh' in opt else None
     lm, notes, b = landmarks(port, mesh)
     if cmd == 'measure' and opt.get('json'):
@@ -239,6 +271,7 @@ def main(a):
     for n in notes:
         print('  note:', n)
     off = compare(lm, opt)
+    ph = off.pop('_photo', None)
     if cmd != 'draw':
         return
     x0, guides = lm['midline_x'], []
@@ -266,8 +299,10 @@ def main(a):
         if o and o['far']:
             yt = o['target'] + (3 if k == 'chin' else 0)
             for i, line in enumerate(around(port, lm['mesh'], b, x0, yt, wrap)):
-                g = {'points_mm': line, 'color': 'blue'}
-                if i == 0:
+                # Labelled at the outer end of the left half (its text runs inward, over the line),
+                # away from the sculpt's label on the midline.
+                g = {'points_mm': line[::-1] if i == 1 else line, 'color': 'blue'}
+                if i == 1:
                     g['label'] = f"photo: {abs(o['diff']):.1f} mm {'lower' if o['diff'] > 0 else 'higher'}"
                 guides.append(g)
             z = lm[k]['z'] + 8
@@ -275,6 +310,8 @@ def main(a):
     if not guides:
         sys.exit('Nothing to draw: the guides on screen are left as they are.')
     print(call(port, 'set_guides', {'guides': guides})[0][0])
+    if ph:
+        mark_photo(port, ph, off, opt)
 
 
 if __name__ == '__main__':

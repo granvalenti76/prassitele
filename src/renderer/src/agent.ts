@@ -7,7 +7,7 @@ import type { Camera } from './camera'
 import type { Bounds, Engine, RenderOptions } from './gpu/engine'
 import { cross, dot, normalize, quatFromBasis, type Vec3 } from './math'
 import { mirrorX, type QuadMesh } from './mesh'
-import type { Reference } from './reference'
+import type { Reference, ReferenceMark } from './reference'
 import { isGridLevel, type Tool, type ToolLibrary } from './tools'
 import { solveRbf, type RbfCenter } from './rbf'
 import { adjacency, changedRegion, roughness, silhouette, type Targets } from './score'
@@ -495,6 +495,40 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
     return [{ type: 'text', text: JSON.stringify({ guides: guides.length, points: guides.reduce((n, g) => n + g.points.length, 0), note: guides.length ? 'Shown over the viewport; the user can hide them with the Guides button.' : 'Guides removed.' }) }]
   }
 
+  const setReferenceMarks = async (args: Record<string, unknown>): Promise<AgentContent[]> => {
+    const { reference } = host
+    if (!reference.loaded) throw new ToolError('There is no reference photo: the user drops one on the viewport, or set_reference loads one.')
+    const list = args['marks']
+    if (!Array.isArray(list) || list.length > 60) throw new ToolError('marks must be a list of at most 60 marks')
+    const { naturalWidth: pw, naturalHeight: ph } = reference.img
+    let kx = 1, ky = 1
+    if (args['image_px'] !== undefined) {
+      const s = args['image_px']
+      if (!Array.isArray(s) || s.length !== 2 || !s.every((v) => typeof v === 'number' && v > 0)) throw new ToolError('image_px must be [width, height], both above 0')
+      kx = pw / s[0]
+      ky = ph / s[1]
+    }
+    const marks = list.map((raw: unknown, i): ReferenceMark => {
+      const m = (raw ?? {}) as Record<string, unknown>
+      const points = m['points_px']
+      if (!Array.isArray(points) || points.length < 1 || points.length > 500) throw new ToolError(`marks[${i}].points_px must list 1 to 500 points`)
+      const color = (m['color'] ?? 'red') as GuideColor
+      if (!(color in GUIDE_COLORS)) throw new ToolError(`marks[${i}].color must be one of: ${Object.keys(GUIDE_COLORS).join(', ')}`)
+      return {
+        points: points.map((p, j): [number, number] => {
+          if (!Array.isArray(p) || p.length !== 2 || !p.every((v) => typeof v === 'number' && Number.isFinite(v))) throw new ToolError(`marks[${i}].points_px[${j}] must be [x, y]`)
+          return [p[0] * kx, p[1] * ky]
+        }),
+        color: GUIDE_COLORS[color],
+        label: typeof m['label'] === 'string' ? m['label'].slice(0, 40) : ''
+      }
+    })
+    reference.marks = marks
+    host.referenceChanged(marks.length ? 'Marks drawn on the reference by the agent' : 'Marks on the reference removed by the agent')
+    const note = !marks.length ? 'Marks removed.' : !reference.shown ? 'The photo is hidden: the marks show when the user shows it.' : 'Drawn on the photo; the user can hide them with the Guides button.'
+    return [{ type: 'text', text: JSON.stringify({ marks: marks.length, photo_px: [pw, ph], note }) }]
+  }
+
   const setReference = async (args: Record<string, unknown>): Promise<AgentContent[]> => {
     const { reference } = host
     const image = args['image'] as { data: string; mimeType: string; name: string } | undefined
@@ -579,6 +613,21 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
       return [c, c.getContext('2d')!]
     }
     const out: AgentContent[] = []
+    /** The marks of set_reference_marks, on a photo drawn at (left, top) with f output pixels per photo pixel. */
+    const drawMarks = (g: CanvasRenderingContext2D, left: number, top: number, f: number): void => {
+      g.lineWidth = 2
+      g.font = '600 13px -apple-system, BlinkMacSystemFont, sans-serif'
+      for (const m of reference.marks) {
+        const pts = m.points.map(([x, y]) => [left + x * f, top + y * f])
+        g.strokeStyle = g.fillStyle = m.color
+        g.beginPath()
+        if (pts.length === 1) g.arc(pts[0][0], pts[0][1], 3, 0, Math.PI * 2)
+        else pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+        if (pts.length === 1) g.fill()
+        else g.stroke()
+        if (m.label) g.fillText(m.label, pts[0][0] + 5, pts[0][1] - 4)
+      }
+    }
     const push = (name: string, c: HTMLCanvasElement, type = 'image/png'): void => {
       const url = c.toDataURL(type, 0.9)
       out.push({ type: 'text', text: JSON.stringify({ image: name }) })
@@ -620,6 +669,7 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
       const f = Math.min(1, size / Math.max(photo.naturalWidth, photo.naturalHeight, 1))
       const [c, g] = sheet(Math.max(1, Math.round(photo.naturalWidth * f)), Math.max(1, Math.round(photo.naturalHeight * f)))
       g.drawImage(photo, 0, 0, c.width, c.height)
+      drawMarks(g, 0, 0, c.height / (photo.naturalHeight || 1))
       push('photo', c, 'image/jpeg')
     }
     if (wanted.some((v) => v !== 'photo')) {
@@ -633,7 +683,10 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
         g.fillRect(0, 0, size, size)
         if (withSculpt) g.drawImage(sculpt, 0, 0, size, size)
         g.globalAlpha = alpha
-        if (alpha > 0) g.drawImage(photo, left, top, iw * k, ih * k)
+        if (alpha > 0) {
+          g.drawImage(photo, left, top, iw * k, ih * k)
+          drawMarks(g, left, top, (ih * k) / (photo.naturalHeight || 1))
+        }
         push(name, c)
       }
       draw('sculpt', true, 0)
@@ -1810,6 +1863,7 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
     observe,
     get_reference: getReference,
     set_reference: setReference,
+    set_reference_marks: setReferenceMarks,
     set_guides: setGuides,
     measure_sections: measureSections,
     surface_at: surfaceAt,

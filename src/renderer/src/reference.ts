@@ -14,6 +14,21 @@ export type ReferenceCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom
 const CORNER_HEIGHT = 0.4
 const CORNER_MAX_WIDTH = 0.45
 
+/** A line (or, with one point, a dot) an agent drew on the image, in the image's own pixels. */
+export interface ReferenceMark {
+  points: [number, number][]
+  color: string
+  label: string
+}
+
+/** Where the image sits on the screen, in CSS px from the viewport's top left corner. */
+export interface ReferenceRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 /** What the image was before it was replaced or removed. */
 interface Snapshot {
   src: string
@@ -23,6 +38,7 @@ interface Snapshot {
   corner: ReferenceCorner | null
   opacity: number
   shown: boolean
+  marks: ReferenceMark[]
 }
 
 export class Reference {
@@ -40,6 +56,8 @@ export class Reference {
   loaded = false
   /** Pinned to a corner: x, y and scale follow the viewport size until the user moves or scales the image. */
   corner: ReferenceCorner | null = null
+  /** Lines an agent drew on this image (set_reference_marks); they go with it when it is replaced or removed. */
+  marks: ReferenceMark[] = []
   /** The image replaced or removed last, for restorePrevious. */
   private previous: Snapshot | null = null
 
@@ -77,6 +95,7 @@ export class Reference {
     await this.img.decode()
     this.loaded = true
     this.shown = true
+    this.marks = []
     if (!had) this.center()
     else this.layout()
   }
@@ -89,6 +108,7 @@ export class Reference {
     this.loaded = false
     this.shown = false
     this.corner = null
+    this.marks = []
     this.layout()
   }
 
@@ -99,7 +119,7 @@ export class Reference {
     this.previous = this.snapshot()
     this.img.src = back.src
     await this.img.decode()
-    Object.assign(this, { x: back.x, y: back.y, scale: back.scale, corner: back.corner, opacity: back.opacity, shown: back.shown })
+    Object.assign(this, { x: back.x, y: back.y, scale: back.scale, corner: back.corner, opacity: back.opacity, shown: back.shown, marks: back.marks })
     this.loaded = true
     this.layout()
     return true
@@ -141,15 +161,21 @@ export class Reference {
     img.hidden = !this.loaded || !this.shown || this.opacity <= 0
     if (img.hidden) return
     const w = this.viewport.clientWidth, h = this.viewport.clientHeight
-    const aspect = img.naturalWidth / (img.naturalHeight || 1)
-    if (this.corner && h > 0) this.fitCorner(this.corner, w, h, aspect)
-    const ih = this.scale * h
-    const iw = ih * aspect
-    img.style.height = `${ih}px`
-    img.style.width = `${iw}px`
-    img.style.left = `${w / 2 + this.x * h - iw / 2}px`
-    img.style.top = `${h / 2 + this.y * h - ih / 2}px`
+    if (this.corner && h > 0) this.fitCorner(this.corner, w, h, img.naturalWidth / (img.naturalHeight || 1))
+    const r = this.rect()
+    img.style.height = `${r.height}px`
+    img.style.width = `${r.width}px`
+    img.style.left = `${r.left}px`
+    img.style.top = `${r.top}px`
     img.style.opacity = String(this.opacity)
+  }
+
+  /** Where the image sits on the screen now, shown or not. */
+  rect(): ReferenceRect {
+    const w = this.viewport.clientWidth, h = this.viewport.clientHeight
+    const height = this.scale * h
+    const width = height * (this.img.naturalWidth / (this.img.naturalHeight || 1))
+    return { left: w / 2 + this.x * h - width / 2, top: h / 2 + this.y * h - height / 2, width, height }
   }
 
   /** Sets x, y and scale so the image sits flush to the corner, so get_reference reads where it is. */
@@ -165,7 +191,7 @@ export class Reference {
 
   private snapshot(): Snapshot | null {
     if (!this.loaded) return null
-    const { x, y, scale, corner, opacity, shown } = this
-    return { src: this.img.src, x, y, scale, corner, opacity, shown }
+    const { x, y, scale, corner, opacity, shown, marks } = this
+    return { src: this.img.src, x, y, scale, corner, opacity, shown, marks }
   }
 }

@@ -1645,14 +1645,15 @@ const REFERENCE_SCALE_PX = 250
 /** Guides: shows and hides the lines an agent drew over the model. */
 function guidesButton(): HTMLButtonElement {
   const b = el('button', { className: 'toggle', textContent: 'Guides', title: 'Guide lines drawn by an agent over the model (set_guides): show or hide them' })
+  const any = (): boolean => guides.length > 0 || reference.marks.length > 0
   b.onclick = () => {
-    if (!guides.length) return toast('No guides: an agent draws them')
+    if (!any()) return toast('No guides: an agent draws them')
     guidesShown = !guidesShown
     refreshUI()
   }
   refreshers.push(() => {
-    b.hidden = !guides.length
-    b.classList.toggle('on', guides.length > 0 && guidesShown)
+    b.hidden = !any()
+    b.classList.toggle('on', any() && guidesShown)
   })
   return b
 }
@@ -2631,10 +2632,47 @@ function drawGuides(): void {
   octx.restore()
 }
 
+/** Lines an agent drew on the reference photo (set_reference_marks): they follow the photo when it moves or scales. */
+function drawReferenceMarks(): void {
+  const r = reference.rect()
+  const k = r.height / (reference.img.naturalHeight || 1)
+  octx.save()
+  octx.beginPath()
+  octx.rect(r.left, r.top, r.width, r.height)
+  octx.clip()
+  octx.lineWidth = 1.5
+  octx.lineJoin = 'round'
+  octx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif'
+  for (const m of reference.marks) {
+    const pts = m.points.map(([x, y]) => [r.left + x * k, r.top + y * k])
+    octx.strokeStyle = octx.fillStyle = m.color
+    if (pts.length === 1) {
+      octx.beginPath()
+      octx.arc(pts[0][0], pts[0][1], 3, 0, Math.PI * 2)
+      octx.fill()
+    } else {
+      octx.beginPath()
+      pts.forEach(([x, y], i) => (i ? octx.lineTo(x, y) : octx.moveTo(x, y)))
+      octx.stroke()
+    }
+    if (m.label) {
+      // A dark edge keeps the text readable on a light photo.
+      const [x, y] = [pts[0][0] + 5, pts[0][1] - 4]
+      octx.lineWidth = 3
+      octx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+      octx.strokeText(m.label, x, y)
+      octx.fillText(m.label, x, y)
+      octx.lineWidth = 1.5
+    }
+  }
+  octx.restore()
+}
+
 function drawOverlay(): void {
   octx.setTransform(dpr, 0, 0, dpr, 0, 0)
   octx.clearRect(0, 0, overlay.width, overlay.height)
   if (guidesShown && guides.length) drawGuides()
+  if (guidesShown && reference.marks.length && !reference.img.hidden) drawReferenceMarks()
   // Gizmo modes: the gizmo replaces the brush ring (and the system cursor shows), except while masking (Cmd).
   const gizmoShown = state.mode !== 'draw' && drag?.kind !== 'sculpt' && !(mods.cmd && cursor.inside) && !adjust
   viewport.classList.toggle('gizmo-mode', gizmoShown)

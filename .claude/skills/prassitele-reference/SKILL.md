@@ -61,7 +61,7 @@ The outline is traced from this photo, pixel by pixel: it is this person's skull
 - `skip_rows`, in a view: ranges of photo rows, such as `[[172, 248]]`, left out of the targets (ears, earrings, a hand).
 - `"targets": false` does not send the outlines as targets. By default they go to `set_targets`, so that `score` and `try_variants` can measure a change against the photo.
 
-`python3 <skill>/reference.py clear` removes the guides. They also go when the app restarts.
+`python3 <skill>/reference.py clear` removes the guides; `levels.py clear` removes the guides and the marks on the photo. They also go when the app restarts.
 
 ## Levels of the sculpt
 
@@ -69,7 +69,7 @@ The outline is traced from this photo, pixel by pixel: it is this person's skull
 
 `python3 <skill>/levels.py draw [port] [--mesh ID] [--levels brow,nose_base,mouth,chin] [--wrap 95] [--no-midline]` draws the midline from the chin over the crown and, at each level, a line around the face lying on the surface, up to the ear (`--wrap`: how far around, in degrees from the front). It replaces the guides on screen. Use the heights it prints as `sculpt_y_mm` anchors above (brow and chin under hair).
 
-To compare with the photo, read the same levels on it (in its pixels, downward; zoom on the midline with a pixel ruler: brow at the inner ends of the eyebrows, nose base where the columella meets the lip, mouth on the line between the lips, chin at the lowest point of its outline) and pass them: `--photo "brow=418,nose_base=615,mouth=690,chin=850"`. One scale from two anchors (`--anchors`, default top and chin, brow and chin when the photo has no top: use those under hair). The table gives where each level should be on the sculpt and by how much it is off; `draw` colours a level within `--tol` mm (default 2) green, and draws the others in orange with a blue line at the photo's height and an arrow. A reading by eye is good to about 5 photo pixels: say so, and say which levels you read.
+To compare with the photo, read the same levels on it (in its pixels, downward; zoom on the midline with a pixel ruler: brow at the inner ends of the eyebrows, nose base where the columella meets the lip, mouth on the line between the lips, chin at the lowest point of its outline) and pass them: `--photo "brow=418,nose_base=615,mouth=690,chin=850"`. One scale from two anchors (`--anchors`, default top and chin, brow and chin when the photo has no top: use those under hair). The table gives where each level should be on the sculpt and by how much it is off; `draw` colours a level within `--tol` mm (default 2) green, and draws the others in orange with a blue line at the photo's height and an arrow. It also marks the same levels on the photo itself (`set_reference_marks`), in the same colors, with the midline: the user keeps the photo beside the sculpt and compares by eye, so the marks are what they read. Give `--photo-face L,R`, the left and right edge of the face in the photo (default the middle half of its width), and `--photo-mid X` when the face is not centred between them. The pixels are those of the copy `reference.py fetch` saves; `--photo-image W,H` for another copy. A reading by eye is good to about 5 photo pixels: say so, and say which levels you read.
 
 ## Reading the table
 
