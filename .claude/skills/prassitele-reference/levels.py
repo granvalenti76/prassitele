@@ -1,0 +1,236 @@
+# Level lines of a head: finds the landmarks of the profile on the midline of the face (brow,
+# root and tip of the nose, nose base, mouth, chin, top) and draws the midline and a line around
+# the face at each level as guides, lying on the surface.
+#
+#   python3 levels.py measure [port] [--mesh ID] [--json]
+#   python3 levels.py draw [port] [--mesh ID] [--levels brow,nose_base,mouth,chin] [--wrap DEG] [--no-midline]
+#   python3 levels.py clear [port]
+#
+# Default port 48765, default mesh the active one. Only the mesh measured is seen: other meshes
+# (eyes, a reference) neither hide it nor get measured. Needs depth_map on the server.
+import json, math, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from reference import call
+
+LEVELS = ['brow', 'nose_base', 'mouth', 'chin']
+NAMES = ['top', 'brow', 'nasion', 'nose_tip', 'nose_base', 'mouth', 'chin_front', 'chin']
+
+
+def dmap(port, mesh, view, lo, hi, step, facing=-1):
+    t, _ = call(port, 'depth_map', {'view': view, 'min_mm': lo, 'max_mm': hi, 'step_mm': step, 'min_facing': facing, 'meshes': [mesh]})
+    return t[0]
+
+
+def column(port, mesh, x, b, view='front', step=1.0):
+    """Hits of one column of rays at x (front: top to bottom; top/bottom: front to back)."""
+    lo, hi = b['min_mm'], b['max_mm']
+    d = dmap(port, mesh, view, [x - 0.25, lo[1] - 1, lo[2] - 1], [x + 0.25, hi[1] + 1, hi[2] + 1], step)
+    c = d['cols']
+    return [p for p in d['points'][::c] if p]
+
+
+def smooth(v, k=1):
+    return [sum(v[max(0, i - k):i + k + 1]) / len(v[max(0, i - k):i + k + 1]) for i in range(len(v))]
+
+
+def face_midline(port, mesh, b, x, y0, y1):
+    """x of the plane the face is most symmetric about, between heights y0 and y1."""
+    d = dmap(port, mesh, 'front', [x - 50, y0, b['min_mm'][2] - 1], [x + 50, y1, b['max_mm'][2] + 1], 1, 0.2)
+    rows = [d['points'][r * d['cols']:(r + 1) * d['cols']] for r in range(d['rows'])]
+    best = None
+    for k in range(-40, 41):  # x0 = x + k/4
+        x0, err, n = x + k / 4, 0.0, 0
+        for row in rows:
+            z = {round(p[0] * 4): p[2] for p in row if p}
+            for p in row:
+                if p and p[0] > x0 + 3:
+                    q = z.get(round((2 * x0 - p[0]) * 4))
+                    if q is not None:
+                        err += abs(p[2] - q); n += 1
+        if n > 200 and (best is None or err / n < best[1]):
+            best = (x0, err / n)
+    return best[0] if best else x
+
+
+def landmarks(port, mesh):
+    scene, _ = call(port, 'get_scene', {})
+    scene = scene[0]
+    mesh = mesh or scene['active_mesh']
+    b = next(m['bounds'] for m in scene['meshes'] if m['id'] == mesh)
+    top = b['max_mm'][1]
+    x0 = b['center_mm'][0]
+    for _ in range(2):
+        prof = column(port, mesh, x0, b)
+        # Nose tip: the most forward point between 70 and 170 mm below the top.
+        band = [p for p in prof if top - 170 < p[1] < top - 70]
+        tip = max(band, key=lambda p: p[2])
+        x1 = face_midline(port, mesh, b, x0, tip[1] - 60, tip[1] + 35)
+        if abs(x1 - x0) < 0.3:
+            break
+        x0 = x1
+    ys = [p[1] for p in prof]
+    zs = smooth([p[2] for p in prof])
+    th = smooth([math.degrees(math.atan2(p[4], p[5])) for p in prof])  # 0 forward, -90 down, +90 up
+    it = min(range(len(prof)), key=lambda i: abs(ys[i] - tip[1]))
+    out = {'mesh': mesh, 'midline_x': round(x0, 1), 'top': {'y': top}}
+    notes = []
+    # A nose stands out of the line joining the profile 25 mm above and below it (a sphere: 3 mm).
+    ia = min(range(len(prof)), key=lambda i: abs(ys[i] - ys[it] - 25))
+    ib = min(range(len(prof)), key=lambda i: abs(ys[i] - ys[it] + 25))
+    if zs[it] - (zs[ia] + zs[ib]) / 2 < 6:
+        notes.append('no face: nothing stands out of the profile as a nose')
+        return out, notes, b
+    out['nose_tip'] = {'y': ys[it], 'z': round(zs[it], 1)}
+
+    # Chin: going down from 30 mm under the tip, either the rays leave the chin for the neck (a jump
+    # back in z: the underside of the chin is hidden), or the surface turns to face down.
+    i30 = next((i for i in range(it, len(prof)) if ys[i] < ys[it] - 30), None)
+    ic = next((i for i in range(i30, len(prof) - 1) if zs[i] - prof[i + 1][2] > 12 or th[i] < -60), None) if i30 else None
+    if ic is None:
+        notes.append('no chin found: under the mouth the profile neither jumps back to the neck nor turns down')
+        return out, notes, b
+    jump = lambda i: i + 1 < len(prof) and zs[i] - prof[i + 1][2] > 12
+    if not jump(ic):
+        # The underside is seen from the front: the chin's lowest point is where it faces most down.
+        while ic + 1 < len(prof) and th[ic + 1] <= th[ic] and not jump(ic):
+            ic += 1
+        # A jump just below: the rest of the underside is hidden after all.
+        ic = next((i for i in range(ic, min(ic + 5, len(prof))) if jump(i)), ic)
+    if not jump(ic):
+        chin_y = ys[ic]
+    else:
+        # The underside is hidden behind the chin: look at it from below.
+        under = [p for p in column(port, mesh, x0, b, 'bottom') if prof[ic][2] - 25 < p[2] <= prof[ic][2] + 1 and ys[ic] - 20 < p[1] < ys[ic] + 3]
+        chin_y = min([p[1] for p in under] + [ys[ic]])
+    out['chin'] = {'y': round(chin_y, 1), 'z': round(prof[ic][2], 1)}
+    ipg = max(range(max(it, ic - 20), ic + 1), key=lambda i: zs[i])
+    out['chin_front'] = {'y': ys[ipg], 'z': round(zs[ipg], 1)}
+
+    # Nose base: below the tip the surface turns down, then forward again onto the lip; the base is
+    # where it turns back fastest.
+    im = min(range(it, min(it + 30, ipg)), key=lambda i: th[i])
+    if th[im] < -25:
+        isn = max(range(im, min(im + 12, ipg)), key=lambda i: th[i + 1] - th[i - 1])
+        out['nose_base'] = {'y': ys[isn], 'z': round(zs[isn], 1)}
+    else:
+        isn = None
+        notes.append('no nose base: under the tip the profile never faces down')
+
+    # Mouth: between the nose base (or the tip) and the front of the chin, the bumps of the lips.
+    a = (isn or it) + 3
+    lo = ipg - 6
+    peaks = [i for i in range(a + 1, lo) if zs[i] >= zs[i - 1] and zs[i] > zs[i + 1] and zs[i] - min(zs[a:lo + 1]) > 0.5]
+    if len(peaks) >= 2:
+        i = min(range(peaks[0], peaks[1] + 1), key=lambda i: zs[i])
+        out['mouth'] = {'y': ys[i], 'z': round(zs[i], 1)}
+    elif len(peaks) == 1:
+        out['mouth'] = {'y': ys[peaks[0]], 'z': round(zs[peaks[0]], 1), 'approx': True}
+        notes.append('mouth: one lip mass and no line between the lips; its most forward point is taken')
+    else:
+        notes.append('no mouth: no lip in the profile')
+
+    # Brow: above the tip, the hollow at the root of the nose, then the most forward point above it.
+    # Going up from the tip, the first hollow with a bump at most 30 mm above it that stands out
+    # by more than 0.7 mm (the forehead itself slopes back, so the lowest point is no use).
+    for ina in range(it - 8, max(1, it - 60), -1):
+        if zs[ina] <= zs[ina - 1] and zs[ina] <= zs[ina + 1]:
+            ig = max(range(max(0, ina - 30), ina), key=lambda i: zs[i])
+            if zs[ig] - zs[ina] > 0.7:
+                out['nasion'] = {'y': ys[ina], 'z': round(zs[ina], 1)}
+                out['brow'] = {'y': ys[ig], 'z': round(zs[ig], 1)}
+                break
+    if 'brow' not in out:
+        notes.append('no brow: the forehead runs into the nose without a hollow at its root')
+    h = top - out['chin']['y']
+    out['top_to_chin'] = round(h, 1)
+    for k in NAMES:
+        if k in out:
+            out[k]['frac'] = round((top - out[k]['y']) / h, 3)
+    return out, notes, b
+
+
+def around(port, mesh, b, x0, y, wrap):
+    """The line around the face at height y, from the midline to each side, on the surface."""
+    lo, hi = b['min_mm'], b['max_mm']
+    zc = (lo[2] + hi[2]) / 2
+    front = dmap(port, mesh, 'front', [lo[0] - 1, y - 0.5, lo[2] - 1], [hi[0] + 1, y + 0.5, hi[2] + 1], 2, 0.05)['points']
+    sides = []
+    for side, view in ((1, 'right'), (-1, 'left')):
+        pts = [p for p in front if p and (p[0] - x0) * side >= 0]
+        pts.sort(key=lambda p: (p[0] - x0) * side)
+        s = [p for p in dmap(port, mesh, view, [lo[0] - 1, y - 0.5, lo[2] - 1], [hi[0] + 1, y + 0.5, hi[2] + 1], 2, 0.05)['points'] if p]
+        s.sort(key=lambda p: -p[2])
+        angle = lambda p: math.degrees(math.atan2((p[0] - x0) * side, p[2] - zc))
+        line = []
+
+        def walk(points, ax):
+            # ax: the axis the rays were spread along (x from the front, z from the side).
+            for p in points:
+                if angle(p) > wrap:
+                    return
+                if line:
+                    if angle(p) <= angle(line[-1]):
+                        continue
+                    # Two neighbouring rays far apart in depth met the two ends of a wall the view
+                    # grazes (the side of the nose): the section runs along that wall, so join them.
+                    # Anything else far away is a break (an ear, a gap): stop.
+                    wall = abs(p[ax] - line[-1][ax]) <= 4.5
+                    if math.dist(p[:3], line[-1][:3]) > 7 and not wall:
+                        return
+                line.append(p)
+
+        walk(pts, 0)
+        # The side view carries on where the front one stops seeing the surface.
+        walk(s, 2)
+        if line:
+            sides.append([[x0, y, line[0][2]]] + [[round(c, 1) for c in p[:3]] for p in line])
+    return sides
+
+
+def main(a):
+    cmd = a[0] if a else 'measure'
+    pos = [x for x in a[1:] if not x.startswith('--')]
+    port = int(pos[0]) if pos and pos[0].isdigit() else 48765
+    opt = {a[i][2:]: (a[i + 1] if i + 1 < len(a) and not a[i + 1].startswith('--') else True) for i in range(len(a)) if a[i].startswith('--')}
+    if cmd == 'clear':
+        print(call(port, 'set_guides', {'guides': []})[0][0]); return
+    mesh = int(opt['mesh']) if 'mesh' in opt else None
+    lm, notes, b = landmarks(port, mesh)
+    if cmd == 'measure' and opt.get('json'):
+        print(json.dumps({'landmarks': lm, 'notes': notes})); return
+    print(f"mesh {lm['mesh']}, face midline x = {lm['midline_x']} mm, top to chin {lm.get('top_to_chin', '?')} mm")
+    for k in NAMES:
+        if k in lm:
+            v = lm[k]
+            print(f"  {k:<11} y {v['y']:7.1f}" + (f"  z {v['z']:6.1f}" if 'z' in v else ' ' * 10) + (f"  {v['frac']:.3f} of top-chin" if 'frac' in v else '') + ('  (approx)' if v.get('approx') else ''))
+    for n in notes:
+        print('  note:', n)
+    if cmd != 'draw':
+        return
+    x0, guides = lm['midline_x'], []
+    if not opt.get('no-midline') and 'chin' in lm:
+        prof = [p for p in column(port, lm['mesh'], x0, b) if p[1] >= lm['chin']['y'] - 1 and p[4] < 0.7]
+        prof = prof[:next((i + 1 for i in range(len(prof) - 1) if prof[i][2] - prof[i + 1][2] > 12), len(prof))]
+        crown = [p for p in column(port, lm['mesh'], x0, b, 'top') if p[4] >= 0.7]
+        zc = (b['min_mm'][2] + b['max_mm'][2]) / 2
+        yc = lm['nose_tip']['y']
+        mid = sorted(prof + crown, key=lambda p: math.atan2(p[1] - yc, p[2] - zc))
+        mid = [p for p in mid if p[1] >= lm['chin']['y'] - 1]
+        guides.append({'points_mm': [[x0, round(p[1], 1), round(p[2], 1)] for p in mid[::2]], 'color': 'orange'})
+    for k in (opt['levels'].split(',') if isinstance(opt.get('levels'), str) else LEVELS):
+        if k not in lm:
+            continue
+        # At the chin's lowest point the plane only grazes its underside: draw the line just above.
+        y = lm[k]['y'] + (3 if k == 'chin' else 0)
+        for i, line in enumerate(around(port, lm['mesh'], b, x0, y, float(opt.get('wrap', 95)))):
+            g = {'points_mm': line, 'color': 'orange'}
+            if i == 0:
+                g['label'] = k.replace('_', ' ')
+            guides.append(g)
+    if not guides:
+        sys.exit('Nothing to draw: the guides on screen are left as they are.')
+    print(call(port, 'set_guides', {'guides': guides})[0][0])
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

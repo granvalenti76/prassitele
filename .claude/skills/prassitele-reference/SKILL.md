@@ -63,6 +63,12 @@ The outline is traced from this photo, pixel by pixel: it is this person's skull
 
 `python3 <skill>/reference.py clear` removes the guides. They also go when the app restarts.
 
+## Levels of the sculpt
+
+`python3 <skill>/levels.py measure [port] [--mesh ID]` finds, on the midline of the face, the levels of the profile: top, brow (the most forward point of the brow), nasion, nose tip, nose base, mouth (the line between the lips, or the lip mass marked `approx` on a blockout), front of the chin, chin (its lowest point). Each comes with its height in mm and as a fraction of top to chin; `--json` for scripts. It finds the face's midline by symmetry, so a head moved or a face not centred on x = 0 still works. A level it cannot find is left out with a note, never guessed; on a mesh without a nose it says there is no face.
+
+`python3 <skill>/levels.py draw [port] [--mesh ID] [--levels brow,nose_base,mouth,chin] [--wrap 95] [--no-midline]` draws the midline from the chin over the crown and, at each level, a line around the face lying on the surface, up to the ear (`--wrap`: how far around, in degrees from the front). It replaces the guides on screen. Use the heights it prints as `sculpt_y_mm` anchors above (brow and chin under hair).
+
 ## Reading the table
 
 `+` means the sculpt is wider (front) or farther toward +Z (profile); for the back of the skull, `+` means the sculpt does not reach as far back.
