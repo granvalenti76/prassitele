@@ -69,6 +69,8 @@ The outline is traced from this photo, pixel by pixel: it is this person's skull
 
 `python3 <skill>/levels.py draw [port] [--mesh ID] [--levels brow,nose_base,mouth,chin] [--wrap 95] [--no-midline]` draws the midline from the chin over the crown and, at each level, a line around the face lying on the surface, up to the ear (`--wrap`: how far around, in degrees from the front). It replaces the guides on screen. Use the heights it prints as `sculpt_y_mm` anchors above (brow and chin under hair).
 
+To compare with the photo, read the same levels on it (in its pixels, downward; zoom on the midline with a pixel ruler: brow at the inner ends of the eyebrows, nose base where the columella meets the lip, mouth on the line between the lips, chin at the lowest point of its outline) and pass them: `--photo "brow=418,nose_base=615,mouth=690,chin=850"`. One scale from two anchors (`--anchors`, default top and chin, brow and chin when the photo has no top: use those under hair). The table gives where each level should be on the sculpt and by how much it is off; `draw` colours a level within `--tol` mm (default 2) green, and draws the others in orange with a blue line at the photo's height and an arrow. A reading by eye is good to about 5 photo pixels: say so, and say which levels you read.
+
 ## Reading the table
 
 `+` means the sculpt is wider (front) or farther toward +Z (profile); for the back of the skull, `+` means the sculpt does not reach as far back.

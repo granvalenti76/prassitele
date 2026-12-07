@@ -6,6 +6,12 @@
 #   python3 levels.py draw [port] [--mesh ID] [--levels brow,nose_base,mouth,chin] [--wrap DEG] [--no-midline]
 #   python3 levels.py clear [port]
 #
+# With --photo "brow=418,nose_base=615,mouth=690,chin=850" (heights of the levels in the reference
+# photo, in its pixels, downward) both commands compare: one scale from two anchors (--anchors,
+# default top,chin, or brow,chin when the photo has no top), the height each level should have on
+# the sculpt, the difference in mm. draw adds, where it is over --tol mm (default 2), a blue line at
+# the height from the photo and an arrow from the sculpt's level to it.
+#
 # Default port 48765, default mesh the active one. Only the mesh measured is seen: other meshes
 # (eyes, a reference) neither hide it nor get measured. Needs depth_map on the server.
 import json, math, os, sys
@@ -187,6 +193,33 @@ def around(port, mesh, b, x0, y, wrap):
     return sides
 
 
+def compare(lm, opt):
+    """Levels of the photo brought to the sculpt with one scale; prints the table."""
+    if not isinstance(opt.get('photo'), str):
+        return {}
+    ph = {k: float(v) for k, v in (kv.split('=') for kv in opt['photo'].split(','))}
+    if isinstance(opt.get('anchors'), str):
+        a1, a2 = opt['anchors'].split(',')
+    else:
+        a1, a2 = ('top' if 'top' in ph else 'brow'), 'chin'
+    if not all(k in ph and k in lm for k in (a1, a2)):
+        sys.exit(f'anchors {a1}, {a2}: each must be in --photo and found on the sculpt')
+    s = (lm[a2]['y'] - lm[a1]['y']) / (ph[a2] - ph[a1])
+    tol = float(opt.get('tol', 2))
+    print(f'photo, anchored on {a1} and {a2}: {abs(s):.3f} mm per photo pixel')
+    out = {}
+    for k in NAMES:
+        if k in ph and k not in (a1, a2):
+            t = lm[a1]['y'] + s * (ph[k] - ph[a1])
+            if k not in lm:
+                print(f'  {k:<11} photo y {t:7.1f}  not found on the sculpt')
+                continue
+            d = lm[k]['y'] - t
+            out[k] = {'target': round(t, 1), 'diff': round(d, 1), 'far': abs(d) > tol}
+            print(f"  {k:<11} sculpt {lm[k]['y']:7.1f}  photo {t:7.1f}  " + (f"{abs(d):.1f} mm too {'high' if d > 0 else 'low'}" if abs(d) > tol else f'within {tol:g} mm'))
+    return out
+
+
 def main(a):
     cmd = a[0] if a else 'measure'
     pos = [x for x in a[1:] if not x.startswith('--')]
@@ -205,6 +238,7 @@ def main(a):
             print(f"  {k:<11} y {v['y']:7.1f}" + (f"  z {v['z']:6.1f}" if 'z' in v else ' ' * 10) + (f"  {v['frac']:.3f} of top-chin" if 'frac' in v else '') + ('  (approx)' if v.get('approx') else ''))
     for n in notes:
         print('  note:', n)
+    off = compare(lm, opt)
     if cmd != 'draw':
         return
     x0, guides = lm['midline_x'], []
@@ -222,11 +256,22 @@ def main(a):
             continue
         # At the chin's lowest point the plane only grazes its underside: draw the line just above.
         y = lm[k]['y'] + (3 if k == 'chin' else 0)
-        for i, line in enumerate(around(port, lm['mesh'], b, x0, y, float(opt.get('wrap', 95)))):
-            g = {'points_mm': line, 'color': 'orange'}
+        wrap = float(opt.get('wrap', 95))
+        o = off.get(k)
+        for i, line in enumerate(around(port, lm['mesh'], b, x0, y, wrap)):
+            g = {'points_mm': line, 'color': 'orange' if not o or o['far'] else 'green'}
             if i == 0:
-                g['label'] = k.replace('_', ' ')
+                g['label'] = k.replace('_', ' ') + (' ok' if o and not o['far'] else '')
             guides.append(g)
+        if o and o['far']:
+            yt = o['target'] + (3 if k == 'chin' else 0)
+            for i, line in enumerate(around(port, lm['mesh'], b, x0, yt, wrap)):
+                g = {'points_mm': line, 'color': 'blue'}
+                if i == 0:
+                    g['label'] = f"photo: {abs(o['diff']):.1f} mm {'lower' if o['diff'] > 0 else 'higher'}"
+                guides.append(g)
+            z = lm[k]['z'] + 8
+            guides.append({'points_mm': [[x0, y, z], [x0, yt, z]], 'color': 'blue', 'arrow': True})
     if not guides:
         sys.exit('Nothing to draw: the guides on screen are left as they are.')
     print(call(port, 'set_guides', {'guides': guides})[0][0])
