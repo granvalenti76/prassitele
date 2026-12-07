@@ -115,12 +115,18 @@ def landmarks(port, mesh):
     ipg = max(range(max(it, ic - 20), ic + 1), key=lambda i: zs[i])
     out['chin_front'] = {'y': ys[ipg], 'z': round(zs[ipg], 1)}
 
-    # Nose base: below the tip the surface turns down, then forward again onto the lip; the base is
-    # where it turns back fastest.
+    # Nose base: below the tip the surface turns down, then forward again onto the lip, often in two
+    # steps (the underside of the nose, a fillet, the lip). The base is where it has made half of
+    # that turn back: the fastest turn would jump from one step to the other for a small change.
     im = min(range(it, min(it + 30, ipg)), key=lambda i: th[i])
     if th[im] < -25:
-        isn = max(range(im, min(im + 12, ipg)), key=lambda i: th[i + 1] - th[i - 1])
-        out['nose_base'] = {'y': ys[isn], 'z': round(zs[isn], 1)}
+        lip = min(15, max(th[im:min(im + 12, ipg)]))
+        half = (th[im] + lip) / 2
+        isn = next(i for i in range(im, min(im + 12, ipg)) if th[i] >= half)
+        f = (half - th[isn - 1]) / (th[isn] - th[isn - 1]) if isn > im else 1
+        y = ys[isn - 1] + f * (ys[isn] - ys[isn - 1]) if isn > im else ys[isn]
+        z = zs[isn - 1] + f * (zs[isn] - zs[isn - 1]) if isn > im else zs[isn]
+        out['nose_base'] = {'y': round(y, 1), 'z': round(z, 1)}
     else:
         isn = None
         notes.append('no nose base: under the tip the profile never faces down')
