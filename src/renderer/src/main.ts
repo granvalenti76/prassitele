@@ -1649,6 +1649,7 @@ function guidesButton(): HTMLButtonElement {
   b.onclick = () => {
     if (!any()) return toast('No guides: an agent draws them')
     guidesShown = !guidesShown
+    if (guidesShown) guidesShownAt = performance.now()
     refreshUI()
   }
   refreshers.push(() => {
@@ -2593,6 +2594,17 @@ function project(p: Vec3, m = camera.matrices(gpuCanvas.width, gpuCanvas.height)
 /** Lines an agent drew for the sculptor (set_guides): fixed to the scene, never part of it. */
 let guides: Guide[] = []
 let guidesShown = true
+/** When the guides last appeared (set_guides, or the Guides button turning them on): they draw themselves in from then. */
+let guidesShownAt = -Infinity
+
+/** The guides' entrance: dots pop in one after the other, then each line grows from its first point. */
+const GUIDE_DOT_MS = 160
+const GUIDE_DOT_STEP_MS = 45
+const GUIDE_LINE_MS = 450
+const GUIDE_LINE_STEP_MS = 100
+const GUIDE_DOT_RADIUS = 3.5
+
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
 
 function drawGuides(): void {
   octx.save()
@@ -2600,33 +2612,72 @@ function drawGuides(): void {
   octx.lineJoin = 'round'
   octx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif'
   const { viewProj } = camera.matrices(gpuCanvas.width, gpuCanvas.height)
+  const t = performance.now() - guidesShownAt
+  const dots = guides.filter((g) => g.points.length === 1).length
+  const linesFrom = dots ? (dots - 1) * GUIDE_DOT_STEP_MS + GUIDE_DOT_MS / 2 : 0
+  let dot = 0, line = 0
   for (const g of guides) {
     const pts = g.points.map((p) => project(p, viewProj))
     if (g.closed) pts.push(pts[0])
     octx.strokeStyle = octx.fillStyle = g.color
+    if (pts.length === 1) {
+      const p = clamp01((t - dot++ * GUIDE_DOT_STEP_MS) / GUIDE_DOT_MS)
+      if (!pts[0] || p <= 0) continue
+      // Ease out with a small overshoot, so the dot pops.
+      const r = GUIDE_DOT_RADIUS * (1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2)
+      octx.globalAlpha = 0.95 * p
+      octx.beginPath()
+      octx.arc(pts[0][0], pts[0][1], Math.max(0, r), 0, Math.PI * 2)
+      octx.fill()
+      if (g.label) octx.fillText(g.label, pts[0][0] + 6, pts[0][1] - 5)
+      continue
+    }
+    const p = 1 - (1 - clamp01((t - linesFrom - line++ * GUIDE_LINE_STEP_MS) / GUIDE_LINE_MS)) ** 3
+    if (p <= 0) continue
+    // Grows from its first point: draw the part of the screen length reached so far.
+    let total = 0
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i]
+      if (a && b) total += Math.hypot(b[0] - a[0], b[1] - a[1])
+    }
+    let left = total * p
     octx.globalAlpha = 0.9
     octx.beginPath()
     let pen = false
-    for (const p of pts) {
-      if (!p) { pen = false; continue } // behind the camera
-      if (pen) octx.lineTo(p[0], p[1])
-      else octx.moveTo(p[0], p[1])
+    for (let i = 0; i < pts.length && left > 0; i++) {
+      const q = pts[i]
+      if (!q) { pen = false; continue } // behind the camera
+      const prev = pts[i - 1]
+      if (pen && prev) {
+        const d = Math.hypot(q[0] - prev[0], q[1] - prev[1])
+        if (d > left) {
+          const f = left / d
+          octx.lineTo(prev[0] + (q[0] - prev[0]) * f, prev[1] + (q[1] - prev[1]) * f)
+          left = 0
+          break
+        }
+        left -= d
+        octx.lineTo(q[0], q[1])
+      } else octx.moveTo(q[0], q[1])
       pen = true
     }
     octx.stroke()
+    octx.globalAlpha = 0.9 * p
     const a = pts[pts.length - 2], b = pts[pts.length - 1]
-    if (g.arrow && a && b) {
-      const t = Math.atan2(b[1] - a[1], b[0] - a[0])
+    if (g.arrow && a && b && p >= 1) {
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0])
       octx.beginPath()
       octx.moveTo(b[0], b[1])
-      octx.lineTo(b[0] - 9 * Math.cos(t - 0.4), b[1] - 9 * Math.sin(t - 0.4))
-      octx.lineTo(b[0] - 9 * Math.cos(t + 0.4), b[1] - 9 * Math.sin(t + 0.4))
+      octx.lineTo(b[0] - 9 * Math.cos(ang - 0.4), b[1] - 9 * Math.sin(ang - 0.4))
+      octx.lineTo(b[0] - 9 * Math.cos(ang + 0.4), b[1] - 9 * Math.sin(ang + 0.4))
       octx.closePath()
       octx.fill()
     }
-    if (g.label && pts[0]) {
-      octx.globalAlpha = 1
-      octx.fillText(g.label, pts[0][0] + 5, pts[0][1] - 4)
+    const at = g.labelAtEnd ? pts[pts.length - 1] : pts[0]
+    if (g.label && at) {
+      // At the end, the label waits for the line to get there.
+      octx.globalAlpha = g.labelAtEnd ? clamp01((p - 0.8) / 0.2) : p
+      octx.fillText(g.label, at[0] + 5, at[1] - 4)
     }
   }
   octx.restore()
@@ -2918,7 +2969,7 @@ async function boot(): Promise<void> {
   if (window.host) {
     bindAgent({
       engine, camera, library, canvas: gpuCanvas, viewport, reference, look: state, nextFrame,
-      setGuides: (g) => { guides = g; guidesShown = true; refreshUI() },
+      setGuides: (g) => { guides = g; guidesShown = true; guidesShownAt = performance.now(); refreshUI() },
       referenceChanged: (message) => { refreshUI(); toast(message) },
       dragging: () => drag !== null,
       replaying: () => replaying,

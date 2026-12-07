@@ -149,7 +149,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'set_guides',
     description:
-      'Draws guide lines over the viewport for the user: polylines through points in millimetres, fixed to the scene, so they stay on the model while the user turns the view. Use them to show the sculptor where the sculpt departs from the reference: the outline of the photo traced in the plane z = 0 (seen from the front) or x = 0 (seen from the side), a level line across the face, an arrow from where a form is to where it should be. Each call replaces all the guides; an empty list removes them. Guides are not part of the sculpt: they are not exported, not seen by observe, and the user can hide them with the Guides button.',
+      'Draws guide lines over the viewport for the user: polylines through points in millimetres, fixed to the scene, so they stay on the model while the user turns the view. Use them to show the sculptor where forms go: the level lines of an ideal head across the face, the midline, a dot where a level meets the midline, the outline of the photo traced in the plane z = 0 (seen from the front) or x = 0 (seen from the side), an arrow from where a form is to where it should be. Each call replaces all the guides; an empty list removes them. They draw themselves in on screen, dots first, then the lines in the order given. Guides are not part of the sculpt: they are not exported, not seen by observe, and the user can hide them with the Guides button.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -159,9 +159,10 @@ export const AGENT_TOOLS: AgentToolDef[] = [
           items: {
             type: 'object',
             properties: {
-              points_mm: { type: 'array', minItems: 2, maxItems: 2000, items: vec3('A point [x, y, z] in mm.'), description: 'The polyline, in order.' },
+              points_mm: { type: 'array', minItems: 1, maxItems: 2000, items: vec3('A point [x, y, z] in mm.'), description: 'The polyline, in order; one point draws a dot.' },
               color: { type: 'string', enum: Object.keys(GUIDE_COLORS), description: 'Default: red.' },
               label: { type: 'string', maxLength: 40, description: 'Short text drawn at the first point.' },
+              label_at_end: { type: 'boolean', description: 'Draws the label at the last point instead, where the line ends growing. Default: false.' },
               closed: { type: 'boolean', description: 'Joins the last point to the first. Default: false.' },
               arrow: { type: 'boolean', description: 'Draws an arrowhead at the last point. Default: false.' }
             },

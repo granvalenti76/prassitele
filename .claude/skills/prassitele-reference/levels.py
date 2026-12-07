@@ -15,9 +15,10 @@
 # right edge in the photo, default the middle half of its width). The pixels are those of the copy
 # reference.py fetch saves (longest side 1024); --photo-image W,H for another copy.
 #
-# With --canon loomis the levels are checked against an ideal head instead: top to chin divided as
-# in CANONS, ideal lines in yellow on the sculpt, each level of the sculpt green when within --tol of
-# its ideal line. With --photo too, the photo gets the same ideal lines (from its top and chin, or
+# With --canon loomis it draws an ideal head instead, the main use: top to chin divided as in
+# CANONS, a yellow line at each ideal level with a dot on the midline, the top and the chin as
+# anchors. On a sphere or an egg the chin is the bottom of the mesh; --chin Y sets it. --with-levels
+# adds the levels found on the sculpt, green when within --tol of their ideal line. With --photo too, the photo gets the same ideal lines (from its top and chin, or
 # from its brow and chin when hair hides the top: then on the sculpt too), and the table says how far
 # each level is from the ideal on the photo and on the sculpt, in units: compare the two.
 #
@@ -266,19 +267,20 @@ def canon(lm, opt, ph):
         pu = (ph['chin'] - ph[a1]) / (c['units'] - f1)
         ptop = ph[a1] - f1 * pu
     out, ideal = {}, {}
+    measured = opt.get('with-levels') or ph
     for k, f in lv.items():
         t = top - f * u
         ideal[k] = round(t, 1)
-        if k not in lm or k == a1 or k == 'chin':
-            continue
-        d = lm[k]['y'] - t
-        out[k] = {'target': round(t, 1), 'diff': round(d, 1), 'far': abs(d) > tol}
-        line = f"  {k:<11} sculpt {lm[k]['y']:7.1f}  ideal {t:7.1f}  {d / u:+.2f} unit ({d:+.1f} mm)"
-        if pu and k in ph:
+        line = f"  {k:<11} ideal y {t:7.1f}"
+        if measured and k in lm and k not in (a1, 'chin'):
+            d = lm[k]['y'] - t
+            out[k] = {'target': round(t, 1), 'diff': round(d, 1), 'far': abs(d) > tol}
+            line += f"   sculpt {lm[k]['y']:7.1f}  {d / u:+.2f} unit ({d:+.1f} mm)"
+        if pu and k in ph and k not in (a1, 'chin'):
             pd = -(ph[k] - (ptop + f * pu)) / pu
             line += f'   photo {pd:+.2f} unit ({pd * u:+.1f} mm at the sculpt\'s scale)'
         print(line)
-    print('  + above the ideal line, - below. The ear sits between the brow and nose base lines.')
+    print('  The ear sits between the brow and nose base lines.' + ('  + above the ideal line, - below.' if measured else ''))
     out['_ideal'] = ideal
     if ph:
         out['_photo_ideal'] = {k: ptop + f * pu for k, f in lv.items()}
@@ -326,6 +328,15 @@ def main(a):
         return
     mesh = int(opt['mesh']) if 'mesh' in opt else None
     lm, notes, b = landmarks(port, mesh)
+    if isinstance(opt.get('chin'), str):
+        lm['chin'] = {'y': float(opt['chin'])}
+        notes.append('chin at the height given with --chin')
+    elif 'chin' not in lm and isinstance(opt.get('canon'), str):
+        # A sphere or an egg: the ideal head runs to the bottom of the mesh as seen from the front.
+        lm['chin'] = {'y': round(min(p[1] for p in column(port, lm['mesh'], lm['midline_x'], b)), 1)}
+        notes.append('no chin found: the ideal head runs from the top to the bottom of the mesh (--chin Y for another height)')
+    if 'chin' in lm:
+        lm['top_to_chin'] = round(lm['top']['y'] - lm['chin']['y'], 1)
     if cmd == 'measure' and opt.get('json'):
         print(json.dumps({'landmarks': lm, 'notes': notes})); return
     print(f"mesh {lm['mesh']}, face midline x = {lm['midline_x']} mm, top to chin {lm.get('top_to_chin', '?')} mm")
@@ -346,48 +357,60 @@ def main(a):
     if cmd != 'draw':
         return
     x0, guides = lm['midline_x'], []
+    wrap = float(opt.get('wrap', 95))
+
+    def across(y):
+        """One line from the left end over the midline to the right end, and its midline point."""
+        sides = around(port, lm['mesh'], b, x0, y, wrap)
+        if not sides:
+            return None, None
+        line = sides[1][::-1] + sides[0][1:] if len(sides) == 2 else sides[0]
+        return line, sides[0][0]
+
+    # Each line grows from left to right on screen. The sculpt's levels are labelled at their right
+    # end, the ideal and photo lines at their left end, so the labels do not fall on each other.
+    # Against an ideal head only the anchors are drawn from the sculpt, unless asked: on a blockout the
+    # features are not there yet to be found, and a level found wrong only confuses the ideal lines.
+    show = not ideal or opt.get('with-levels') or ph
+    for k in (opt['levels'].split(',') if isinstance(opt.get('levels'), str) else LEVELS):
+        if k not in lm or (not show and k != 'chin'):
+            continue
+        # At the chin's lowest point the plane only grazes its underside: draw the line just above.
+        y = lm[k]['y'] + (3 if k == 'chin' else 0)
+        o = off.get(k)
+        line, dot = across(y)
+        if line:
+            guides.append({'points_mm': line, 'color': 'orange' if not o or o['far'] else 'green', 'dot': dot,
+                           'label': k.replace('_', ' ') + (' ok' if o and not o['far'] else ''), 'label_at_end': True})
+        if o and o['far'] and not ideal:
+            yt = o['target'] + (3 if k == 'chin' else 0)
+            line, _ = across(yt)
+            if line:
+                guides.append({'points_mm': line, 'color': 'blue', 'label': f"photo: {abs(o['diff']):.1f} mm {'lower' if o['diff'] > 0 else 'higher'}"})
+            z = lm[k]['z'] + 8
+            guides.append({'points_mm': [[x0, y, z], [x0, yt, z]], 'color': 'blue', 'arrow': True})
+    if ideal:
+        for k, y in ideal.items():
+            if k == 'chin':
+                continue  # the chin is an anchor: its ideal line is the sculpt's own
+            line, dot = across(y)
+            if line:
+                guides.append({'points_mm': line, 'color': 'yellow', 'dot': dot, 'label': k.replace('_', ' ') + ' (ideal)'})
+    # The midline last, growing from the chin over the crown, then a dot where each line meets it.
     if not opt.get('no-midline') and 'chin' in lm:
         prof = [p for p in column(port, lm['mesh'], x0, b) if p[1] >= lm['chin']['y'] - 1 and p[4] < 0.7]
         prof = prof[:next((i + 1 for i in range(len(prof) - 1) if prof[i][2] - prof[i + 1][2] > 12), len(prof))]
         crown = [p for p in column(port, lm['mesh'], x0, b, 'top') if p[4] >= 0.7]
         zc = (b['min_mm'][2] + b['max_mm'][2]) / 2
-        yc = lm['nose_tip']['y']
+        yc = lm['nose_tip']['y'] if 'nose_tip' in lm else (lm['top']['y'] + lm['chin']['y']) / 2
         mid = sorted(prof + crown, key=lambda p: math.atan2(p[1] - yc, p[2] - zc))
         mid = [p for p in mid if p[1] >= lm['chin']['y'] - 1]
         guides.append({'points_mm': [[x0, round(p[1], 1), round(p[2], 1)] for p in mid[::2]], 'color': 'orange'})
-    for k in (opt['levels'].split(',') if isinstance(opt.get('levels'), str) else LEVELS):
-        if k not in lm:
-            continue
-        # At the chin's lowest point the plane only grazes its underside: draw the line just above.
-        y = lm[k]['y'] + (3 if k == 'chin' else 0)
-        wrap = float(opt.get('wrap', 95))
-        o = off.get(k)
-        for i, line in enumerate(around(port, lm['mesh'], b, x0, y, wrap)):
-            g = {'points_mm': line, 'color': 'orange' if not o or o['far'] else 'green'}
-            if i == 0:
-                g['label'] = k.replace('_', ' ') + (' ok' if o and not o['far'] else '')
-            guides.append(g)
-        if o and o['far'] and not ideal:
-            yt = o['target'] + (3 if k == 'chin' else 0)
-            for i, line in enumerate(around(port, lm['mesh'], b, x0, yt, wrap)):
-                # Labelled at the outer end of the left half (its text runs inward, over the line),
-                # away from the sculpt's label on the midline.
-                g = {'points_mm': line[::-1] if i == 1 else line, 'color': 'blue'}
-                if i == 1:
-                    g['label'] = f"photo: {abs(o['diff']):.1f} mm {'lower' if o['diff'] > 0 else 'higher'}"
-                guides.append(g)
-            z = lm[k]['z'] + 8
-            guides.append({'points_mm': [[x0, y, z], [x0, yt, z]], 'color': 'blue', 'arrow': True})
-    if ideal:
-        # The ideal lines, labelled at the outer end of the left half, away from the sculpt's labels.
-        for k, y in ideal.items():
-            if k == 'chin':
-                continue  # the chin is an anchor: its ideal line is the sculpt's own
-            for i, line in enumerate(around(port, lm['mesh'], b, x0, y, float(opt.get('wrap', 95)))):
-                g = {'points_mm': line[::-1] if i == 1 else line, 'color': 'yellow'}
-                if i == 1:
-                    g['label'] = k.replace('_', ' ') + ' (ideal)'
-                guides.append(g)
+        if ideal and mid:
+            t = max(mid, key=lambda p: p[1])
+            guides.append({'points_mm': [[x0, round(t[1], 1), round(t[2], 1)]], 'color': 'orange', 'label': 'top'})
+    for g in [g for g in guides if g.get('dot')]:
+        guides.append({'points_mm': [g.pop('dot')], 'color': g['color']})
     if not guides:
         sys.exit('Nothing to draw: the guides on screen are left as they are.')
     print(call(port, 'set_guides', {'guides': guides})[0][0])

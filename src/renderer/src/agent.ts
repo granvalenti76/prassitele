@@ -61,6 +61,8 @@ export interface Guide {
   points: Vec3[]
   color: string
   label: string
+  /** The label goes at the last point, where the line ends growing, instead of the first. */
+  labelAtEnd: boolean
   closed: boolean
   arrow: boolean
 }
@@ -425,9 +427,14 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
         const px = guide.points.map(toPx)
         g.strokeStyle = g.fillStyle = guide.color
         g.beginPath()
-        px.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)))
-        if (guide.closed) g.closePath()
-        g.stroke()
+        if (px.length === 1) {
+          g.arc(px[0][0], px[0][1], 4, 0, Math.PI * 2)
+          g.fill()
+        } else {
+          px.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)))
+          if (guide.closed) g.closePath()
+          g.stroke()
+        }
         if (guide.arrow && px.length >= 2) {
           const [x1, y1] = px[px.length - 1], [x0, y0] = px[px.length - 2]
           const a = Math.atan2(y1 - y0, x1 - x0)
@@ -439,10 +446,11 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
           g.fill()
         }
         if (guide.label) {
+          const [lx, ly] = px[guide.labelAtEnd ? px.length - 1 : 0]
           g.lineWidth = 3
           g.strokeStyle = 'rgba(0,0,0,0.75)'
-          g.strokeText(guide.label, px[0][0] + 4, px[0][1] - 4)
-          g.fillText(guide.label, px[0][0] + 4, px[0][1] - 4)
+          g.strokeText(guide.label, lx + 4, ly - 4)
+          g.fillText(guide.label, lx + 4, ly - 4)
           g.lineWidth = 2
         }
       }
@@ -479,13 +487,14 @@ export function bindAgent(host: AgentHost, bridge: AgentBridge): void {
     const guides = list.map((raw: unknown, i): Guide => {
       const g = (raw ?? {}) as Record<string, unknown>
       const points = g['points_mm']
-      if (!Array.isArray(points) || points.length < 2 || points.length > 2000) throw new ToolError(`guides[${i}].points_mm must list 2 to 2000 points`)
+      if (!Array.isArray(points) || points.length < 1 || points.length > 2000) throw new ToolError(`guides[${i}].points_mm must list 1 to 2000 points`)
       const color = (g['color'] ?? 'red') as GuideColor
       if (!(color in GUIDE_COLORS)) throw new ToolError(`guides[${i}].color must be one of: ${Object.keys(GUIDE_COLORS).join(', ')}`)
       return {
         points: points.map((p, j) => vec3Arg(p, `guides[${i}].points_mm[${j}]`)!),
         color: GUIDE_COLORS[color],
         label: typeof g['label'] === 'string' ? g['label'].slice(0, 40) : '',
+        labelAtEnd: g['label_at_end'] === true,
         closed: g['closed'] === true,
         arrow: g['arrow'] === true
       }
