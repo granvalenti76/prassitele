@@ -30,7 +30,7 @@ export const AGENT_VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom', '
 export type AgentView = (typeof AGENT_VIEWS)[number]
 
 /** The brushes an agent can stroke with. Move is left out: move_region does its job. */
-export const AGENT_BRUSHES = ['Clay Build', 'Clay', 'Clay Strips', 'Standard', 'Inflate', 'Nudge', 'DamStandard', 'Polish', 'Smooth', 'Mask'] as const
+export const AGENT_BRUSHES = ['Clay Build', 'Clay', 'Clay Strips', 'Rake', 'Standard', 'Inflate', 'Nudge', 'DamStandard', 'Polish', 'Smooth', 'Mask'] as const
 
 /** Where set_reference puts the photo on the screen: default keeps the current place. */
 export const REFERENCE_PLACEMENTS = ['default', 'center', 'top_left', 'top_right', 'bottom_left', 'bottom_right'] as const
@@ -442,7 +442,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'stroke',
     description:
-      'Draws one stroke of a real brush along a path of 3D points, as a sculptor would. The camera looks along `view` and each dab lands on the surface it sees at that point, so the points only need to be near the surface and visible from that view. The result says how many dabs hit the active mesh and how far they landed from the path. The user sees the viewport jump and come back. Masked vertices stay put. One undo step. Brushes: "Clay Build" and "Clay" and "Clay Strips" lay flat layers of clay (strips are the crispest); "Standard" raises a soft ridge; "Inflate" swells along the normals; "Nudge" pushes the surface along the stroke; "DamStandard" cuts a sharp crease; "Polish" flattens into planes; "Smooth" relaxes bumps and creases; "Mask" paints a mask that protects from later edits.',
+      'Draws one stroke of a real brush along a path of 3D points, as a sculptor would. The camera looks along `view` and each dab lands on the surface it sees at that point, so the points only need to be near the surface and visible from that view. The result says how many dabs hit the active mesh and how far they landed from the path. The user sees the viewport jump and come back. Masked vertices stay put. One undo step. Brushes: "Clay Build" and "Clay" and "Clay Strips" lay flat layers of clay (strips are the crispest); "Rake" rakes the surface level and cuts parallel grooves along the stroke; "Standard" raises a soft ridge; "Inflate" swells along the normals; "Nudge" pushes the surface along the stroke; "DamStandard" cuts a sharp crease; "Polish" flattens into planes; "Smooth" relaxes bumps and creases; "Mask" paints a mask that protects from later edits.',
     inputSchema: {
       type: 'object',
       properties: {

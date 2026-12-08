@@ -13,7 +13,8 @@ export enum BrushKind {
   DamStandard = 7,
   Polish = 8,
   Move = 9,
-  Inflate = 10
+  Inflate = 10,
+  Rake = 11
 }
 
 /**
@@ -22,7 +23,7 @@ export enum BrushKind {
  *  - depth:    how far the clay plane sits above the mean surface (× radius)
  *  - fill:     fraction of the gap to the plane closed by one dab
  *  - clamp:    max displacement of one dab (× depth)
- *  - shape:    super-ellipse exponent of the alpha (2 = round, 4+ = square)
+ *  - shape:    super-ellipse exponent of the alpha (2 = round, 4+ = square); Rake: how many tines
  *  - tilt:     -1..1, leans the dab toward the top of the screen (negative: the bottom). Clay brushes
  *              lay a wedge, thick on that side and thinning to nothing on the other; DamStandard moves
  *              its cut that way, so that wall is steep and the other one long and gentle. Strokes
@@ -44,7 +45,7 @@ export const tilts = (kind: BrushKind): boolean => kind === BrushKind.ClayBuild 
 export interface BrushDef {
   kind: BrushKind
   name: string
-  /** Code in the B menu (B + two letters). */
+  /** Code in the B menu (B + one or two letters; no code may start another). */
   code: string
   short: string
   /**
@@ -69,6 +70,7 @@ export const BRUSHES: BrushDef[] = [
   { kind: BrushKind.ClayBuild, name: 'Clay Build', code: 'CB', short: 'CB', sizePressure: 0.15, intensity: 0.25, falloff: 0.5, calibration: { depth: 0.13, fill: 0.08, clamp: 2, shape: 5 }, alpha: 'claybuild.psd', icon: 'claybuild.png' },
   { kind: BrushKind.Clay, name: 'Clay', code: 'CL', short: 'Cl', sizePressure: 0.15, intensity: 0.25, falloff: 0, calibration: { depth: 0.12, fill: 0.4, clamp: 1.2, shape: 2 }, icon: 'clay.png' },
   { kind: BrushKind.ClayStrips, name: 'Clay Strips', code: 'CT', short: 'CT', sizePressure: 0.15, intensity: 0.3, falloff: 0, calibration: { depth: 0.19, fill: 0.6, clamp: 1.2, shape: 8 }, icon: 'claystrips.png' },
+  { kind: BrushKind.Rake, name: 'Rake', code: 'R', short: 'Rk', sizePressure: 0.15, intensity: 0.5, falloff: 0, calibration: { depth: 0.15, fill: 0.15, clamp: 2, shape: 7 }, labels: { depth: 'Groove depth (× radius)', shape: 'Tines' }, icon: 'rake.png' },
   { kind: BrushKind.Standard, name: 'Standard', code: 'ST', short: 'St', sizePressure: 0.8, intensity: 0.25, falloff: 0, calibration: { depth: 0.08, fill: 1, clamp: 1, shape: 2 }, icon: 'standard.png' },
   { kind: BrushKind.Move, name: 'Move', code: 'MV', short: 'Mv', sizePressure: 0.8, intensity: 1, falloff: 0, calibration: { depth: 0, fill: 1, clamp: 1, shape: 2 }, icon: 'move.png' },
   { kind: BrushKind.DamStandard, name: 'DamStandard', code: 'DS', short: 'Dm', sizePressure: 0.8, intensity: 0.25, falloff: 0, calibration: { depth: 0.42, fill: 0.12, clamp: 1, shape: 4 }, labels: { fill: 'Pinch', shape: 'V Sharpness' }, alpha: 'damstandard.psd', curve: 1.5, icon: 'damstandard.png' },

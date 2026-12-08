@@ -629,6 +629,9 @@ const BRUSH_MASK = 6u;
 const BRUSH_DAM = 7u;
 const BRUSH_POLISH = 8u;
 const BRUSH_INFLATE = 10u;
+const BRUSH_RAKE = 11u;
+const RAKE_RIDGE = 0.25; // Rake: height of the ridges left between the tines above the plane, × groove depth
+const RAKE_X2 = 0.238; // mean squared distance from the center, × radius², under the bell 1 − smoothstep(0, 1, d)
 const CLAY_TILT = 3.0; // lean of the clay plane at Tilt 1, in layer heights from the dab's center to its rim
 const INFLATE_DEPTH = 3.0; // how far along the view Inflate's column reaches, × radius
 const FIXED = 256.0;
@@ -1144,6 +1147,27 @@ fn moveFalloff(d: f32) -> f32 {
   return pow(bell, exp2(brush.falloff * 1.5));
 }
 
+// Rake tines across the stroke, v in [-1, 1]: 1 at the bottom of the deepest groove, 0 between grooves.
+// \`count\` tines over 80% of the width, each a little off its place, wider or narrower and deeper or
+// shallower than the others, as on a hand tool; the same for every dab, so the grooves run on.
+fn rakeTines(v: f32, count: f32) -> f32 {
+  let n = max(round(count), 1.0);
+  let pitch = 1.6 / n;
+  let k = clamp(floor((v + 0.8) / pitch), 0.0, n - 1.0);
+  var g = 0.0;
+  for (var j = -1; j <= 1; j++) {
+    let i = k + f32(j);
+    if (i < 0.0 || i > n - 1.0) { continue; }
+    let r1 = fract(sin(i * 12.9898 + 4.1) * 43758.5453);
+    let r2 = fract(sin(i * 78.233 + 1.7) * 43758.5453);
+    let c = -0.8 + (i + 0.5) * pitch + (r1 - 0.5) * 0.2 * pitch;
+    let w = pitch * (0.34 + 0.14 * r2);
+    let x = abs(v - c) / w;
+    if (x < 1.0) { g = max(g, (0.65 + 0.35 * r2) * (0.5 + 0.5 * cos(3.14159265 * x))); }
+  }
+  return g;
+}
+
 fn superLen(u: f32, v: f32, e: f32) -> f32 {
   return pow(pow(abs(u), e) + pow(abs(v), e), 1.0 / e);
 }
@@ -1206,7 +1230,7 @@ fn reduceDabAt(wid: vec3u, li: u32) {
     if (d < 1.0) {
       let w = (1.0 - smoothstep(0.0, 1.0, d)) * facing(n, dab.view);
       p4 = vec4f(rel * w, w);
-      n4 = vec4f(n * w, 0.0);
+      n4 = vec4f(n * w, w * dot(n, rel)); // w: for dabCurvature
     }
   }
   sP[li] = p4;
@@ -1221,8 +1245,9 @@ fn reduceDabAt(wid: vec3u, li: u32) {
   }
   if (li == 0u && sP[0].w > 0.0) {
     let base = ACC_BASE + di * ACC_STRIDE;
-    var sums = array<f32, 7>(sP[0].x, sP[0].y, sP[0].z, sP[0].w, sN[0].x, sN[0].y, sN[0].z);
-    for (var k = 0u; k < 7u; k++) {
+    var sums = array<f32, 8>(sP[0].x, sP[0].y, sP[0].z, sP[0].w, sN[0].x, sN[0].y, sN[0].z, sN[0].w);
+    // Only the Rake reads the curvature sum.
+    for (var k = 0u; k < select(7u, 8u, brush.kind == BRUSH_RAKE); k++) {
       atomicAdd(&tiles[base + k], bitcast<u32>(i32(round(sums[k] * FIXED))));
     }
   }
@@ -1258,6 +1283,18 @@ fn dabPlane(di: u32, dab: Dab) -> Plane {
     pl.n = normalize(sn);
   }
   return pl;
+}
+
+// Rake: mean curvature under the dab, × radius (convex > 0), from how the normals spread around the mean
+// position. On h = −κ|x|²/2 the weighted mean of n·(p − p̄) is κ⟨|x|²⟩, and ⟨|x|²⟩ = RAKE_X2 for the bell
+// of reduceDab. Grooves and ridges smaller than the dab average out.
+fn dabCurvature(di: u32) -> f32 {
+  let base = ACC_BASE + di * ACC_STRIDE;
+  let w = accum(base, 3u);
+  if (w <= 1e-3) { return 0.0; }
+  let mean = vec3f(accum(base, 0u), accum(base, 1u), accum(base, 2u)) / w;
+  let sn = vec3f(accum(base, 4u), accum(base, 5u), accum(base, 6u));
+  return clamp((accum(base, 7u) - dot(sn, mean)) / w / RAKE_X2, -2.0, 2.0);
 }
 
 // 3. Deform: clay family, standard, nudge, inflate, dam standard, polish, mask pen.
@@ -1366,6 +1403,19 @@ fn applyDabAt(wid: vec3u, li: u32) {
       share = 1.0 - pow(1.0 - clamp(brush.fill, 0.0, 0.999), f * dabsIn[di % brush.dabCount].spacing / REF_SPACING);
     }
     p += pl.n * delta * share * free;
+  } else if (kind == BRUSH_RAKE) {
+    // Rake: like a clay brush it brings the surface toward the plane under it, so whatever was there is
+    // raked over, not added to; below that plane the tines cut their grooves along the stroke, with
+    // ridges between them. Each dab closes a share of the gap, compounded over the spacing as Clay Build.
+    // The surface it rakes toward is curved like the one under it, so on a convex form the band is not
+    // flattened into a chord with a rim at its edges.
+    let groove = brush.depth * dab.baseRadius * brush.intensity * dab.pressure;
+    let bend = -0.5 * dabCurvature(di) * (u * u + v * v - RAKE_X2) * R;
+    let goal = bend + brush.sign * groove * (RAKE_RIDGE - rakeTines(v, brush.shape));
+    let h = dot(p - pl.p, pl.n);
+    let maxStep = groove * brush.clampK;
+    let share = 1.0 - pow(1.0 - clamp(brush.fill, 0.0, 0.999), f * dabsIn[di % brush.dabCount].spacing / REF_SPACING);
+    p += pl.n * clamp(goal - h, -maxStep, maxStep) * share * free;
   } else if (kind == BRUSH_STANDARD) {
     p += pl.n * brush.sign * brush.depth * dab.baseRadius * s * free;
   } else if (kind == BRUSH_NUDGE) {

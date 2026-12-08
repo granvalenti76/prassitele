@@ -149,7 +149,7 @@ export function shortcutsMarkdown(): string {
     for (const s of g.rows) out.push(`| ${shortcutText(s)} | ${s.action} |`)
     out.push('')
   }
-  out.push('### Brushes (B, then two letters)', '', '| Keys | Brush |', '|---|---|')
-  for (const b of BRUSH_CODES) out.push(`| B ${b.code[0]} ${b.code[1]} | ${b.name} |`)
+  out.push('### Brushes (B, then one or two letters)', '', '| Keys | Brush |', '|---|---|')
+  for (const b of BRUSH_CODES) out.push(`| B ${b.code.split('').join(' ')} | ${b.name} |`)
   return out.join('\n')
 }

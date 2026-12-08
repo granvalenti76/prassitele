@@ -66,7 +66,7 @@ npm run release   # .dmg and .zip for Apple Silicon and Intel, in dist/
 ## Features
 
 **Sculpting**
-- GPU brushes: Clay Build, Clay, Clay Strips, Standard, Move, DamStandard, Polish, Nudge, Inflate, Smooth (Shift), Mask (Cmd)
+- GPU brushes: Clay Build, Clay, Clay Strips, Rake, Standard, Move, DamStandard, Polish, Nudge, Inflate, Smooth (Shift), Mask (Cmd)
 - Stroke stabilizer (Radius, Spacing, Smoothing), pen pressure on size, X symmetry, undo and redo
 - Mask by painting or with a Rect / Lasso, blur and invert it; hide parts of a mesh with the same Rect / Lasso
 - Procedural alphas: start from a preset (pores, skin, wrinkles, scales, cracks and more), adjust it with a live preview, name it and give it to any brush: as a stamp you size and turn by dragging, as separate imprints or as a stroke
@@ -195,13 +195,14 @@ The Reference button shows or hides it; with the lock on, Alt + drag moves the v
 | Alt + drag while it is shown | Move the image |
 | Alt released while moving it | Scale the image |
 
-### Brushes (B, then two letters)
+### Brushes (B, then one or two letters)
 
 | Keys | Brush |
 |---|---|
 | B C B | Clay Build |
 | B C L | Clay |
 | B C T | Clay Strips |
+| B R | Rake |
 | B S T | Standard |
 | B M V | Move |
 | B D S | DamStandard |

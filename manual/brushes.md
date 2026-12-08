@@ -7,6 +7,7 @@ The brushes are calibrated against real clay: a stroke should feel like what the
 | B C B | Clay Build | Building up form in layers, the workhorse of the blockout |
 | B C L | Clay | Softer build-up with a rounder edge |
 | B C T | Clay Strips | Flat strips with a hard edge, for planes |
+| B R | Rake | Raking the surface over into parallel grooves, as with a toothed tool (Groove depth, Tines) |
 | B S T | Standard | Raising or carving a soft ridge |
 | B M V | Move | Pulling and pushing large areas; Alt moves along the normal |
 | B D S | DamStandard | Sharp creases and folds (Pinch, V Sharpness) |

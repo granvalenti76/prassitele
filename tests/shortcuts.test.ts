@@ -26,7 +26,9 @@ describe('shortcuts', () => {
 
   it('lists every brush code', () => {
     expect(BRUSH_CODES.length).toBeGreaterThan(5)
-    for (const { code } of BRUSH_CODES) expect(code).toMatch(/^[A-Z]{2}$/)
+    for (const { code } of BRUSH_CODES) expect(code).toMatch(/^[A-Z]{1,2}$/)
+    // A code that starts another would be picked before the longer one could be typed.
+    for (const a of BRUSH_CODES) for (const b of BRUSH_CODES) if (a !== b) expect(b.code.startsWith(a.code)).toBe(false)
     expect(new Set(BRUSH_CODES.map((b) => b.code)).size).toBe(BRUSH_CODES.length)
   })
 
