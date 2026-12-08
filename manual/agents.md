@@ -29,6 +29,16 @@ Clients that only start local commands (Claude Desktop, LM Studio and others) ca
 
 The list of tools is read when the client connects: restart the client after updating Prassitele.
 
+## From another machine (Tailscale)
+
+If Tailscale is running on the Mac when you turn on the Agent Server, the server also listens on the Mac's Tailscale address (100.x.y.z), so an agent on another computer of your tailnet can sculpt. Nothing to set up and no token: only devices of your tailnet reach that address. If Tailscale starts later, turn the Agent Server off and on again. On the other machine use the Mac's Tailscale IP or MagicDNS name:
+
+```json
+{ "mcpServers": { "prassitele": { "type": "http", "url": "http://<mac>:48765/mcp" } } }
+```
+
+or, for clients that only start commands, `node scripts/mcp-stdio.mjs <mac>`. Paths given to `set_reference` are read on the Mac, not on the agent's machine.
+
 ## Conventions
 
 - Units are millimetres; one scene unit is 100 mm.

@@ -4,7 +4,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { AGENT_PORT, bindAgentResults, startAgentServer, stopAgentServer } from './agentServer'
+import { AGENT_PORT, agentUrls, bindAgentResults, startAgentServer, stopAgentServer } from './agentServer'
 
 // WebGPU is on by default on macOS in recent Chromium; the switch keeps older builds working.
 app.commandLine.appendSwitch('enable-unsafe-webgpu')
@@ -55,7 +55,7 @@ async function setAgentServer(on: boolean): Promise<void> {
   try {
     await startAgentServer(win)
     if (item) item.checked = true
-    console.log(`[agent] MCP server on http://127.0.0.1:${AGENT_PORT}/mcp`)
+    console.log(`[agent] MCP server on ${agentUrls().join(' and ')}`)
   } catch (err) {
     if (item) item.checked = false
     dialog.showErrorBox('Agent Server', `Could not listen on port ${AGENT_PORT}: ${(err as Error).message}`)
@@ -94,7 +94,7 @@ function buildMenu(): void {
           id: 'agent-server',
           label: 'Agent Server (MCP)',
           type: 'checkbox',
-          toolTip: `Lets a local LLM agent sculpt, at http://127.0.0.1:${AGENT_PORT}/mcp`,
+          toolTip: `Lets an LLM agent sculpt, at http://127.0.0.1:${AGENT_PORT}/mcp and, if Tailscale is up, on the Mac's Tailscale address`,
           click: (item) => void setAgentServer(item.checked)
         }]
       },

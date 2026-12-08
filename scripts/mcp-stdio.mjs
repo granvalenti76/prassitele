@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // Bridge stdio -> HTTP for the Prassitele agent server, for MCP clients that only start local
 // commands (Claude desktop chat, LM Studio...). No dependencies.
-// Usage: node scripts/mcp-stdio.mjs [port]   (default PRASSITELE_AGENT_PORT or 48765)
+// Usage: node scripts/mcp-stdio.mjs [port | host | host:port]   (default 127.0.0.1:48765)
+// From another machine of the tailnet: node scripts/mcp-stdio.mjs <the Mac's Tailscale IP or name>
 // The server is stateless with JSON responses: each JSON-RPC line on stdin is one POST.
 import { createInterface } from 'node:readline'
 
-const port = Number(process.argv[2] ?? process.env.PRASSITELE_AGENT_PORT ?? 48765)
-const url = `http://127.0.0.1:${port}/mcp`
+const arg = process.argv[2] ?? ''
+const [h, p] = /^\d+$/.test(arg) ? ['', arg] : arg.split(':')
+const host = h || '127.0.0.1'
+const port = Number(p || process.env.PRASSITELE_AGENT_PORT || 48765)
+const url = `http://${host}:${port}/mcp`
 
 function write(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n')
@@ -37,7 +41,7 @@ async function forward(line) {
       for (const m of Array.isArray(body) ? body : [body]) write(m)
     }
   } catch (err) {
-    fail(msg, `Prassitele is not reachable on port ${port}: turn on Agent > Agent Server (MCP). (${err.message})`)
+    fail(msg, `Prassitele is not reachable at ${url}: turn on Agent > Agent Server (MCP). (${err.message})`)
   }
 }
 
