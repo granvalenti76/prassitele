@@ -621,6 +621,7 @@ struct Brush {
 struct DabIn { screen: vec2f, dir: vec2f, pressure: f32, radiusPx: f32, spacing: f32, baseRadiusPx: f32 };
 struct Dab { center: vec3f, radius: f32, tangent: vec3f, pressure: f32, view: vec3f, valid: f32, baseRadius: f32, reach: f32 };
 
+const BRUSH_CLAYBUILD = 0u;
 const BRUSH_CLAYSTRIPS = 2u;
 const BRUSH_STANDARD = 3u;
 const BRUSH_NUDGE = 4u;
@@ -1357,7 +1358,14 @@ fn applyDabAt(wid: vec3u, li: u32) {
     var delta = 0.0;
     if (brush.sign > 0.0) { delta = clamp(off - h, 0.0, maxStep); }
     else { delta = -clamp(h + off, 0.0, maxStep); }
-    p += pl.n * delta * f * brush.fill * free;
+    var share = f * brush.fill;
+    if (kind == BRUSH_CLAYBUILD) {
+      // Builds up like ZBrush's: each dab closes a small share of the gap to the plane, compounded over the
+      // spacing as Polish does, so one stroke stays well short of the plane and keeps the falloff's soft
+      // shape instead of reaching it everywhere as a flat strap with cliffs; the next strokes build on it.
+      share = 1.0 - pow(1.0 - clamp(brush.fill, 0.0, 0.999), f * dabsIn[di % brush.dabCount].spacing / REF_SPACING);
+    }
+    p += pl.n * delta * share * free;
   } else if (kind == BRUSH_STANDARD) {
     p += pl.n * brush.sign * brush.depth * dab.baseRadius * s * free;
   } else if (kind == BRUSH_NUDGE) {

@@ -66,7 +66,7 @@ export interface BrushDef {
 }
 
 export const BRUSHES: BrushDef[] = [
-  { kind: BrushKind.ClayBuild, name: 'Clay Build', code: 'CB', short: 'CB', sizePressure: 0.15, intensity: 0.25, falloff: 0, calibration: { depth: 0.13, fill: 0.55, clamp: 2, shape: 5 }, alpha: 'claybuild.psd', icon: 'claybuild.png' },
+  { kind: BrushKind.ClayBuild, name: 'Clay Build', code: 'CB', short: 'CB', sizePressure: 0.15, intensity: 0.25, falloff: 0.5, calibration: { depth: 0.13, fill: 0.08, clamp: 2, shape: 5 }, alpha: 'claybuild.psd', icon: 'claybuild.png' },
   { kind: BrushKind.Clay, name: 'Clay', code: 'CL', short: 'Cl', sizePressure: 0.15, intensity: 0.25, falloff: 0, calibration: { depth: 0.12, fill: 0.4, clamp: 1.2, shape: 2 }, icon: 'clay.png' },
   { kind: BrushKind.ClayStrips, name: 'Clay Strips', code: 'CT', short: 'CT', sizePressure: 0.15, intensity: 0.3, falloff: 0, calibration: { depth: 0.19, fill: 0.6, clamp: 1.2, shape: 8 }, icon: 'claystrips.png' },
   { kind: BrushKind.Standard, name: 'Standard', code: 'ST', short: 'St', sizePressure: 0.8, intensity: 0.25, falloff: 0, calibration: { depth: 0.08, fill: 1, clamp: 1, shape: 2 }, icon: 'standard.png' },
