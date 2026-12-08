@@ -7,3 +7,5 @@ record/
 docs/
 .DS_Store
 coverage/
+# ZBrush alphas kept here for comparison only (Maxon files, not ours to ship)
+alpha/brushzb/
